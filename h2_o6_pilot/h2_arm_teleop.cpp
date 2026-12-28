@@ -279,17 +279,6 @@ int main(int argc, char** argv) try {
         std::cout << os.str() << std::flush;
     }
 
-    std::shared_ptr<unitree::robot::ChannelPublisher<LowCmd>> publisher;
-    if (is_execute) {
-        int en_rc = loco.EnableArmSDK();
-        if (en_rc != 0) {
-            std::cerr << "ERROR: EnableArmSDK failed rc=" << en_rc << "\n";
-            return 5;
-        }
-        publisher = std::make_shared<unitree::robot::ChannelPublisher<LowCmd>>(kArmSdkTopic);
-        publisher->InitChannel();
-    }
-
     LowCmd cmd{};
     std::array<double, 16> q_goal = q_base;
     std::array<double, 16> q_cmd = q_base;
@@ -297,25 +286,10 @@ int main(int argc, char** argv) try {
     const auto run_start = Clock::now();
     int frame = 0;
 
-    // 1.0s smooth weight ramp-in (0 -> 1) holding q_base
-    constexpr int kRampInSteps = 50;
-    for (int s = 1; s <= kRampInSteps && !g_stop_requested.load(); ++s) {
-        auto tick = Clock::now();
-        mon.drain();
-        cur_weight = is_execute ? cosine_blend(static_cast<double>(s) / kRampInSteps) : 0.0;
-        if (is_execute) {
-            fill_command(cmd, q_cmd, cur_weight, arm_kp, arm_kd);
-            publisher->Write(cmd);
-        }
-        const auto t_us = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - run_start).count();
-        emit_state(frame++, t_us, cur_weight, mon.latest, q_cmd);
-        std::this_thread::sleep_until(tick + std::chrono::milliseconds(kControlMs));
-    }
-
-    // Main 50 Hz teleoperation loop
     std::string in_buf;
     bool stop_cmd = false;
     bool eof_seen = false;
+    bool got_first_cmd = false;
     auto last_rx = Clock::now();
 
     auto drain_stdin = [&]() {
@@ -346,7 +320,7 @@ int main(int argc, char** argv) try {
             if (line == "STOP") {
                 stop_cmd = true;
             } else if (line == "HB") {
-                // heartbeat only
+                got_first_cmd = true;
             } else if (line.rfind("CMD ", 0) == 0) {
                 std::istringstream is(line.substr(4));
                 std::array<double, 14> parsed{};
@@ -358,6 +332,7 @@ int main(int argc, char** argv) try {
                     }
                 }
                 if (valid) {
+                    got_first_cmd = true;
                     for (int i = 0; i < 14; ++i) {
                         q_goal[i] = std::clamp(parsed[i], kUpperJoints[i].lo_rad, kUpperJoints[i].hi_rad);
                     }
@@ -365,6 +340,54 @@ int main(int argc, char** argv) try {
             }
         }
     };
+
+    // Wait up to 20s for local controller to confirm G1 is ready and send first CMD before enabling ArmSDK
+    const auto wait_start = Clock::now();
+    while (!g_stop_requested.load() && !got_first_cmd && !stop_cmd && !eof_seen &&
+           (Clock::now() - wait_start) < 20s) {
+        mon.drain();
+        drain_stdin();
+        if (!mon.fresh(500ms)) {
+            std::cerr << "ERROR: 等待握手期间 H2 rt/lowstate 超时。\n";
+            return 4;
+        }
+        std::this_thread::sleep_for(10ms);
+    }
+    if (!got_first_cmd || stop_cmd || eof_seen || g_stop_requested.load()) {
+        std::cerr << "[TELEOP CANCELED] 未收到主机首帧 CMD（不启用 ArmSDK）。\n";
+        std::cout << "DONE HANDSHAKE_TIMEOUT\n" << std::flush;
+        return 0;
+    }
+
+    std::shared_ptr<unitree::robot::ChannelPublisher<LowCmd>> publisher;
+    if (is_execute) {
+        int en_rc = loco.EnableArmSDK();
+        if (en_rc != 0) {
+            std::cerr << "ERROR: EnableArmSDK failed rc=" << en_rc << "\n";
+            return 5;
+        }
+        publisher = std::make_shared<unitree::robot::ChannelPublisher<LowCmd>>(kArmSdkTopic);
+        publisher->InitChannel();
+    }
+
+    // 1.0s smooth weight ramp-in (0 -> 1) holding q_base while keeping stdin drained
+    constexpr int kRampInSteps = 50;
+    for (int s = 1; s <= kRampInSteps && !g_stop_requested.load() && !stop_cmd && !eof_seen; ++s) {
+        auto tick = Clock::now();
+        mon.drain();
+        drain_stdin();
+        cur_weight = is_execute ? cosine_blend(static_cast<double>(s) / kRampInSteps) : 0.0;
+        if (is_execute) {
+            fill_command(cmd, q_cmd, cur_weight, arm_kp, arm_kd);
+            publisher->Write(cmd);
+        }
+        const auto t_us = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - run_start).count();
+        emit_state(frame++, t_us, cur_weight, mon.latest, q_cmd);
+        std::this_thread::sleep_until(tick + std::chrono::milliseconds(kControlMs));
+    }
+
+    // Main 50 Hz teleoperation loop
+    last_rx = Clock::now();
 
     std::string exit_reason = "STOP";
     while (!g_stop_requested.load()) {

@@ -3,6 +3,9 @@
 #define G1_FOLLOW
 #include "../g1-bimanual-lab/lowstate_reader.cpp"
 #include <unitree/dds_wrapper/common/crc.h>
+#ifndef PC2_H2
+#include <unitree/common/dds/dds_factory_model.hpp>
+#endif
 #ifdef PC2_H2
 constexpr int expected=1;
 #else
@@ -10,9 +13,19 @@ constexpr int expected=5;
 #endif
 int main(int argc,char** argv) try {
     if(argc!=2) return 2;
+#ifdef PC2_H2
     auto factory=unitree::robot::ChannelFactory::Instance();
     factory->Init(0,argv[1]);
     auto base_channel=factory->CreateRecvChannel<State>("rt/lowstate",[](const void*){},0);
+#else
+    // SPDP discovery + unicast data: allows concurrent G1 subscribers (g1_gravity_hold + g1_h2_teleop) without multicast drops.
+    unitree::common::DdsFactoryModel spdp_model;
+    spdp_model.Init(0, "<CycloneDDS><Domain Id=\"0\"><General><Interfaces>"
+        "<NetworkInterface name=\"" + std::string(argv[1]) + "\"/></Interfaces>"
+        "<AllowMulticast>spdp</AllowMulticast></General></Domain></CycloneDDS>");
+    auto base_channel = spdp_model.CreateTopicChannel<State>("rt/lowstate");
+    spdp_model.SetReader(base_channel, [](const void*){}, 0);
+#endif
     auto base=base_channel->GetReader()->GetNative();
     auto sub=base.subscriber();
     dds::topic::Topic<State> topic(sub.participant(),"rt/lowstate");
