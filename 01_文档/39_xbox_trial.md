@@ -1,0 +1,1 @@
+../g1-bimanual-lab/39_xbox_trial.md

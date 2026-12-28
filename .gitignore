@@ -1,0 +1,33 @@
+# Compiled C++ binaries (rebuild via scripts in 06_设备检查/ or h2_o6_pilot/)
+h2_o6_pilot/discover_feedback
+h2_o6_pilot/g1_dds_text_check
+h2_o6_pilot/g1_feedback_audit
+h2_o6_pilot/g1_gravity_hold
+h2_o6_pilot/g1_input
+h2_o6_pilot/g1_lowcmd_watch
+h2_o6_pilot/g1_text_unicast
+h2_o6_pilot/h2_arm_status
+h2_o6_pilot/probe_state
+h2_o6_pilot/read_brainco
+h2_o6_pilot/read_hands
+h2_o6_pilot/shadow_input
+h2_o6_pilot/watch_sources
+*.o
+*.so
+
+# Third-party reference clones (separate git repos)
+brainco_hand_service_ref/
+xr_model_ref/
+
+# External host symlinks (outside repo; see 01_文档/项目交接.md)
+g1-bimanual-lab
+g1-bimanual-sim
+
+# Local SSH host keys & Python caches
+h2_o6_pilot/h2_known_hosts
+**/__pycache__/
+*.pyc
+*.pyo
+.DS_Store
+*.swp
+*~

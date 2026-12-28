@@ -1,0 +1,72 @@
+unitree-H2-pc2
+lo               UNKNOWN        127.0.0.1/8 
+eth1             UP             192.168.124.162/24 
+eth0             UP             192.168.123.162/24 
+169.254.0.0/16 dev eth0 scope link metric 1000 
+192.168.123.0/24 dev eth0 proto kernel scope link src 192.168.123.162 metric 100 
+192.168.124.0/24 dev eth1 proto kernel scope link src 192.168.124.162 metric 101 
+0
+humble
+None
+== Platform ==
+x86_64
+== USB products ==
+1-1 1c45:6200 Abham Image
+1-3.4 1c45:6200 Abham Image
+1-3 0bda:5411 USB2.1 Hub
+1-5.1 2e3c:7542 Unitree CDC COM
+1-5.2 2e3c:7542 Unitree CDC COM
+1-5 1a40:0201 USB 2.0 Hub [MTT]
+2-2 0bda:8153 USB 10/100/1000 LAN
+2-3 0bda:0411 USB3.2 Hub
+usb1 1d6b:0002 xHCI Host Controller
+usb2 1d6b:0003 xHCI Host Controller
+== Serial ports and USB paths ==
+ttyACM0 /sys/devices/pci0000:00/0000:00:14.0/usb1/1-5/1-5.1/1-5.1:1.0/tty/ttyACM0
+ttyACM1 /sys/devices/pci0000:00/0000:00:14.0/usb1/1-5/1-5.1/1-5.1:1.2/tty/ttyACM1
+ttyACM2 /sys/devices/pci0000:00/0000:00:14.0/usb1/1-5/1-5.2/1-5.2:1.0/tty/ttyACM2
+ttyACM3 /sys/devices/pci0000:00/0000:00:14.0/usb1/1-5/1-5.2/1-5.2:1.2/tty/ttyACM3
+/dev/ttyACM0 -> /dev/ttyACM0
+ID_VENDOR=Unitree
+ID_MODEL=Unitree_CDC_COM
+ID_USB_DRIVER=cdc_acm
+ID_PATH=pci-0000:00:14.0-usb-0:5.1:1.0
+/dev/ttyACM1 -> /dev/ttyACM1
+ID_VENDOR=Unitree
+ID_MODEL=Unitree_CDC_COM
+ID_USB_DRIVER=cdc_acm
+ID_PATH=pci-0000:00:14.0-usb-0:5.1:1.2
+/dev/ttyACM2 -> /dev/ttyACM2
+ID_VENDOR=Unitree
+ID_MODEL=Unitree_CDC_COM
+ID_USB_DRIVER=cdc_acm
+ID_PATH=pci-0000:00:14.0-usb-0:5.2:1.0
+/dev/ttyACM3 -> /dev/ttyACM3
+ID_VENDOR=Unitree
+ID_MODEL=Unitree_CDC_COM
+ID_USB_DRIVER=cdc_acm
+ID_PATH=pci-0000:00:14.0-usb-0:5.2:1.2
+/dev/serial/by-path/pci-0000:00:14.0-usb-0:5.1:1.0 -> /dev/ttyACM0
+ID_VENDOR=Unitree
+ID_MODEL=Unitree_CDC_COM
+ID_USB_DRIVER=cdc_acm
+ID_PATH=pci-0000:00:14.0-usb-0:5.1:1.0
+/dev/serial/by-path/pci-0000:00:14.0-usb-0:5.1:1.2 -> /dev/ttyACM1
+ID_VENDOR=Unitree
+ID_MODEL=Unitree_CDC_COM
+ID_USB_DRIVER=cdc_acm
+ID_PATH=pci-0000:00:14.0-usb-0:5.1:1.2
+/dev/serial/by-path/pci-0000:00:14.0-usb-0:5.2:1.0 -> /dev/ttyACM2
+ID_VENDOR=Unitree
+ID_MODEL=Unitree_CDC_COM
+ID_USB_DRIVER=cdc_acm
+ID_PATH=pci-0000:00:14.0-usb-0:5.2:1.0
+/dev/serial/by-path/pci-0000:00:14.0-usb-0:5.2:1.2 -> /dev/ttyACM3
+ID_VENDOR=Unitree
+ID_MODEL=Unitree_CDC_COM
+ID_USB_DRIVER=cdc_acm
+ID_PATH=pci-0000:00:14.0-usb-0:5.2:1.2
+== SocketCAN ==
+== Candidate processes and services ==
+== Serial port users visible without sudo ==
+== End ==

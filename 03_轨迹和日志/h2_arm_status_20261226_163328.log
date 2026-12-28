@@ -1,0 +1,9 @@
+== H2 / DDS Read-Only Pre-Flight (enx00e04c680568, 12.0s) ==
+active_lowstate_publishers=2 external_arm_sdk_frames=0
+SOURCE guid=01102a550f38a884d62e17a100000203 frames=9827 bad_crc=0 hz=1046.1 mode_machine=1 mode_pr=0 head_slots_active=yes role=H2_candidate(31dof/mode=1)
+SOURCE guid=01109debcfd53a46921eb30b00000203 frames=12473 bad_crc=0 hz=1041.8 mode_machine=5 mode_pr=0 head_slots_active=no role=G1_candidate(29dof/mode=5)
+
+[WARNING] 同一二层网段同时检测到 G1(mode=5) 与 H2(mode=1) 的 rt/lowstate！
+  G1 与 H2 共用 192.168.123.164/.161 及 DDS 域 0 (rt/lowstate, rt/arm_sdk, sport RPC)。
+  在未完成物理双网卡或子网隔离前，禁止在该网口调用 sport RPC 或发布 rt/arm_sdk！
+feedback_checks=REVIEW (diagnostics only, no motion authorization)

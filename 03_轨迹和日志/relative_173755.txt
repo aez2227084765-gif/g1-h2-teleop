@@ -1,0 +1,6 @@
+scale 1.0 frames 1124 contacts 85 [('left_hip_roll_link', 'left_wrist_yaw_link'), ('left_hip_yaw_link', 'left_wrist_yaw_link')]
+left wrist P95/max mm,deg [[ 2.32  0.27]
+ [18.24  4.12]] min gaps mm [-13.07  14.7 ] max rad/s 4.836
+scale 0.25 frames 1124 contacts 275 [('left_hip_roll_link', 'left_wrist_yaw_link'), ('left_hip_yaw_link', 'left_wrist_yaw_link')]
+left wrist P95/max mm,deg [[2.32 0.06]
+ [3.84 0.17]] min gaps mm [-10.62  14.7 ] max rad/s 1.032

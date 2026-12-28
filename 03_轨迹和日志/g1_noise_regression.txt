@@ -1,0 +1,70 @@
+G1 GRAVITY + PAYLOAD + NO-SELF-RELEASE TESTS OK
+gate and zero-weight outputs OK
+84 injected channel faults passed, no auto-restart
+0 1 False ['D1.476', 'H2.128', 'D3.988', 'H4.608'] offset 0 guide_peak_Nm 2.473 release_drift_deg 0.018 held_deg 9.676 return_deg 0.325
+0 4 False ['D5.188', 'H5.626', 'D6.388', 'H7.608'] offset 0 guide_peak_Nm 4.686 release_drift_deg 2.395 held_deg -0.048 return_deg 0.325
+0 0.55 True ['D1.222', 'H1.660', 'D3.344', 'H3.880'] offset 0 guide_peak_Nm 2.492 release_drift_deg 0.352 held_deg 8.673 return_deg 0.325
+1 1 False ['D1.478', 'H2.130', 'D3.988', 'H4.610'] offset 0 guide_peak_Nm 2.482 release_drift_deg 0.017 held_deg 9.685 return_deg 0.316
+1 4 False ['D5.188', 'H5.626', 'D6.388', 'H7.610'] offset 0 guide_peak_Nm 4.686 release_drift_deg 2.408 held_deg -0.06 return_deg 0.316
+1 0.55 True ['D1.222', 'H1.660', 'D3.334', 'H3.880'] offset 0 guide_peak_Nm 2.494 release_drift_deg 0.452 held_deg 8.795 return_deg 0.316
+0 1 False ['D1.476', 'H2.196', 'D3.986', 'H4.676'] offset 0 guide_peak_Nm 2.473 release_drift_deg 0.003 held_deg 9.697 return_deg 0.303
+0 4 False ['D3.236', 'H5.126', 'D6.986', 'H7.676'] offset 0 guide_peak_Nm 2.666 release_drift_deg 0.018 held_deg 9.698 return_deg 0.302
+0 0.55 True ['D1.222', 'H1.704', 'D3.344', 'H3.948'] offset 0 guide_peak_Nm 2.492 release_drift_deg 0.352 held_deg 8.673 return_deg 0.303
+1 1 False ['D1.478', 'H2.194', 'D3.988', 'H4.674'] offset 0 guide_peak_Nm 2.482 release_drift_deg 0.003 held_deg 9.704 return_deg 0.296
+1 4 False ['D3.242', 'H5.128', 'D6.988', 'H7.674'] offset 0 guide_peak_Nm 2.673 release_drift_deg 0.017 held_deg 9.702 return_deg 0.295
+1 0.55 True ['D1.222', 'H1.698', 'D3.334', 'H3.944'] offset 0 guide_peak_Nm 2.494 release_drift_deg 0.452 held_deg 8.795 return_deg 0.295
+shock 0 -8 abrupt True fault -2 ms 2 deg -0.082
+shock 0 -5 abrupt False fault -2 ms 2 deg -0.061
+shock 0 5 abrupt False fault -2 ms 2 deg 0.063
+shock 1 -8 abrupt True fault -2 ms 2 deg -0.074
+shock 1 -5 abrupt False fault -2 ms 2 deg -0.056
+shock 1 5 abrupt False fault -2 ms 2 deg 0.057
+84 injected channel faults passed, no auto-restart
+0 1 False ['D1.476', 'H2.196', 'D3.986', 'H4.676'] offset 0 guide_peak_Nm 2.473 release_drift_deg 0.003 held_deg 9.697 return_deg 0.303
+0 4 False ['D3.236', 'H5.126', 'D6.986', 'H7.676'] offset 0 guide_peak_Nm 2.666 release_drift_deg 0.018 held_deg 9.698 return_deg 0.302
+0 0.55 True ['D1.222', 'H1.704', 'D3.348', 'H3.948'] offset 0 guide_peak_Nm 2.492 release_drift_deg 0.299 held_deg 8.621 return_deg 0.303
+1 1 False ['D1.478', 'H2.194', 'D3.988', 'H4.674'] offset 0 guide_peak_Nm 2.482 release_drift_deg 0.003 held_deg 9.704 return_deg 0.296
+1 4 False ['D3.242', 'H5.128', 'D6.988', 'H7.674'] offset 0 guide_peak_Nm 2.673 release_drift_deg 0.017 held_deg 9.702 return_deg 0.295
+1 0.55 True ['D1.222', 'H1.698', 'D3.342', 'H3.944'] offset 0 guide_peak_Nm 2.494 release_drift_deg 0.375 held_deg 8.718 return_deg 0.295
+shock 0 -8 abrupt True fault -2 ms 2 deg -0.082
+shock 0 -5 abrupt False fault -2 ms 2 deg -0.061
+shock 0 5 abrupt False fault -2 ms 2 deg 0.063
+shock 1 -8 abrupt True fault -2 ms 2 deg -0.074
+shock 1 -5 abrupt False fault -2 ms 2 deg -0.056
+shock 1 5 abrupt False fault -2 ms 2 deg 0.057
+replay 9999 ticks -> 5000 steps; peak abs residual q,dq,tau [9.26332034e-05 5.16323625e-02 6.09123412e-02]
+static 10s both arms stayed locked
+0 1 False ['D1.476', 'H2.190', 'D3.978', 'H4.678'] offset 0 guide_peak_Nm 2.473 release_drift_deg 0.003 held_deg 9.697 return_deg 0.303
+0 4 False ['D3.234', 'H5.130', 'D6.988', 'H7.676'] offset 0 guide_peak_Nm 2.664 release_drift_deg 0.015 held_deg 9.701 return_deg 0.303
+0 0.55 True ['D1.222', 'H1.706', 'D3.336', 'H3.950'] offset 0 guide_peak_Nm 2.492 release_drift_deg 0.352 held_deg 8.674 return_deg 0.303
+1 1 False ['D1.480', 'H2.198', 'D3.984', 'H4.674'] offset 0 guide_peak_Nm 2.491 release_drift_deg 0.003 held_deg 9.705 return_deg 0.296
+1 4 False ['D3.216', 'H5.116', 'D6.988', 'H7.662'] offset 0 guide_peak_Nm 2.643 release_drift_deg 0.021 held_deg 9.698 return_deg 0.298
+1 0.55 True ['D1.224', 'H1.702', 'D3.334', 'H3.944'] offset 0 guide_peak_Nm 2.51 release_drift_deg 0.459 held_deg 8.793 return_deg 0.295
+0 0.55 True ['D1.220', 'H1.698', 'D3.340', 'H3.958'] offset 1000 guide_peak_Nm 2.477 release_drift_deg 0.348 held_deg 8.677 return_deg 0.302
+1 0.55 True ['D1.216', 'H1.698', 'D3.332', 'H3.944'] offset 1000 guide_peak_Nm 2.448 release_drift_deg 0.435 held_deg 8.801 return_deg 0.295
+0 0.55 True ['D1.220', 'H1.700', 'D3.340', 'H3.952'] offset 2000 guide_peak_Nm 2.477 release_drift_deg 0.349 held_deg 8.678 return_deg 0.303
+1 0.55 True ['D1.224', 'H1.698', 'D3.332', 'H3.944'] offset 2000 guide_peak_Nm 2.51 release_drift_deg 0.459 held_deg 8.792 return_deg 0.295
+shock 0 -8 abrupt True fault -2 ms 2 deg -0.082
+shock 0 -5 abrupt False fault -2 ms 2 deg -0.061
+shock 0 5 abrupt False fault -2 ms 2 deg 0.063
+shock 1 -8 abrupt True fault -2 ms 2 deg -0.074
+shock 1 -5 abrupt False fault -2 ms 2 deg -0.056
+shock 1 5 abrupt False fault -2 ms 2 deg 0.057
+replay 9999 ticks -> 5000 steps; peak abs residual q,dq,tau [9.26332034e-05 5.16323625e-02 6.09123412e-02]
+static 10s both arms stayed locked
+0 1 False ['D1.476', 'H2.190', 'D3.978', 'H4.678'] offset 0 guide_peak_Nm 2.473 release_drift_deg 0.003 held_deg 9.697 return_deg 0.303
+0 4 False ['D3.234', 'H5.130', 'D6.988', 'H7.676'] offset 0 guide_peak_Nm 2.664 release_drift_deg 0.015 held_deg 9.701 return_deg 0.303
+0 0.55 True ['D1.222', 'H1.706', 'D3.336', 'H3.950'] offset 0 guide_peak_Nm 2.492 release_drift_deg 0.3 held_deg 8.622 return_deg 0.303
+1 1 False ['D1.480', 'H2.198', 'D3.984', 'H4.674'] offset 0 guide_peak_Nm 2.491 release_drift_deg 0.003 held_deg 9.705 return_deg 0.296
+1 4 False ['D3.216', 'H5.116', 'D6.988', 'H7.662'] offset 0 guide_peak_Nm 2.643 release_drift_deg 0.021 held_deg 9.698 return_deg 0.298
+1 0.55 True ['D1.224', 'H1.702', 'D3.340', 'H3.944'] offset 0 guide_peak_Nm 2.51 release_drift_deg 0.382 held_deg 8.716 return_deg 0.295
+0 0.55 True ['D1.220', 'H1.698', 'D3.340', 'H3.958'] offset 1000 guide_peak_Nm 2.477 release_drift_deg 0.298 held_deg 8.627 return_deg 0.302
+1 0.55 True ['D1.216', 'H1.698', 'D3.342', 'H3.944'] offset 1000 guide_peak_Nm 2.448 release_drift_deg 0.349 held_deg 8.715 return_deg 0.295
+0 0.55 True ['D1.220', 'H1.698', 'D3.340', 'H3.952'] offset 2000 guide_peak_Nm 2.477 release_drift_deg 0.3 held_deg 8.63 return_deg 0.303
+1 0.55 True ['D1.224', 'H1.698', 'D3.342', 'H3.944'] offset 2000 guide_peak_Nm 2.51 release_drift_deg 0.342 held_deg 8.675 return_deg 0.295
+shock 0 -8 abrupt True fault -2 ms 2 deg -0.082
+shock 0 -5 abrupt False fault -2 ms 2 deg -0.061
+shock 0 5 abrupt False fault -2 ms 2 deg 0.063
+shock 1 -8 abrupt True fault -2 ms 2 deg -0.074
+shock 1 -5 abrupt False fault -2 ms 2 deg -0.056
+shock 1 5 abrupt False fault -2 ms 2 deg 0.057

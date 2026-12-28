@@ -1,0 +1,28 @@
+== H2 / DDS Read-Only Pre-Flight (enx00e04c680568, 12.0s) ==
+active_lowstate_publishers=1 external_arm_sdk_frames=0
+SOURCE guid=01102a550f38a884d62e17a100000203 frames=12399 bad_crc=0 hz=1034.3 mode_machine=1 mode_pr=0 head_slots_active=yes role=H2_candidate(31dof/mode=1)
+
+== H2 Candidate Upper-Body Joints (15..30) ==
+idx  joint                  q_rad     q_deg    dq_rad_s  tau_est  flags  limit_check
+ 15  left_shoulder_pitch   -0.0100     -0.57      0.000    -0.264      0  OK
+ 16  left_shoulder_roll    -0.0751     -4.30      0.003    -0.062      0  OK
+ 17  left_shoulder_yaw      1.5066     86.32      0.000     0.062      0  OK
+ 18  left_elbow             1.3767     78.88     -0.003     0.062      0  OK
+ 19  left_wrist_roll       -0.2279    -13.06     -0.009    -0.062      0  OK
+ 20  left_wrist_pitch       0.1280      7.34      0.000    -0.062      0  OK
+ 21  left_wrist_yaw        -0.0312     -1.79      0.003    -0.062      0  OK
+ 22  right_shoulder_pitch   0.0548      3.14     -0.005     0.264      0  OK
+ 23  right_shoulder_roll   -0.0273     -1.57     -0.003    -0.062      0  OK
+ 24  right_shoulder_yaw    -1.4973    -85.79     -0.015     0.062      0  OK
+ 25  right_elbow            1.3855     79.38      0.006    -0.062      0  OK
+ 26  right_wrist_roll       0.0901      5.16     -0.018    -0.062      0  OK
+ 27  right_wrist_pitch      0.0293      1.68      0.005     0.062      0  OK
+ 28  right_wrist_yaw       -0.0425     -2.44      0.003    -0.062      0  OK
+ 29  head_pitch             0.8346     47.82      0.000    -0.030      0  OK
+ 30  head_yaw               0.2063     11.82      0.000    -0.030      0  OK
+
+== H2 LocoClient Read-Only Status ==
+GetFsmId: rc=3104 fsm_id=-1 (rt/arm_sdk NOT accepted in this FSM)
+GetFsmMode: rc=3104 fsm_mode=-1
+GetArmSdkStatus: rc=3104 enabled=false
+feedback_checks=REVIEW (diagnostics only, no motion authorization)
