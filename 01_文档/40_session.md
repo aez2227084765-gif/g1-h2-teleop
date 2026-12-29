@@ -1,1 +1,0 @@
-../g1-bimanual-lab/40_session.md

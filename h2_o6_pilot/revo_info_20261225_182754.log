@@ -1,6 +1,0 @@
-left /dev/ttyUN0 id=126
-hardware=6 sku=2 firmware=1.0.22.U
-positions_raw 400 399 49 50 49 49
-right /dev/ttyUN1 id=127
-hardware=6 sku=1 firmware=1.0.22.U
-positions_raw 400 400 49 49 50 50
