@@ -11,6 +11,7 @@ hand_mass="0.00"
 iface="enx00e04c680568"
 keep_released=0
 test_args=()
+bilat_args=()
 
 usage() {
     cat <<'EOF'
@@ -19,9 +20,10 @@ usage() {
      bash 06_设备检查/g1_gravity_hold.sh
 
   2) 启动 G1 真机 500 Hz 双臂重力补偿 + 松手自动驻留（官方 rt/lowcmd 低层直控，适用于挂在支架/吊架上的 G1）:
-     bash 06_设备检查/g1_gravity_hold.sh --execute [--scale 1.00] [--hand-mass 0.00] [--keep-released]
+     bash 06_设备检查/g1_gravity_hold.sh --execute [--scale 1.08] [--bilateral] [--fb-gain 1.0] [--hand-mass 0.00] [--keep-released]
 
 说明:
+  - --bilateral 开启 H2->G1 双向无传感力反馈（接收 g1_h2_teleop.sh 的 50 Hz 本机 UDP 反馈，叠加 H2 软限位墙/髋部避碰排斥/接触阻力，运行中可按 b 随时开关、按 ,/. 调增益）。
   - --drag-test 15 秒受控手动拖动测试（无位移/限速打断，保留腕部边界保护与全程 CSV 记录），默认只读。
   - --float-test 先驻留，再短时悬浮 0.85 秒，最后按实际角度恢复驻留；限时 5 秒，默认只读。
   - --auto-test 仅 AUTO，控制循环含卸载限 5 秒，默认只读。仅接受默认倍率与零附加负载。
@@ -46,6 +48,9 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         -x|--execute) mode="execute"; shift ;;
         --auto-test|--float-test|--drag-test) [[ ${#test_args[@]} == 0 ]] || exit 2; test_args=("$1"); shift ;;
+        --bilateral) bilat_args+=("--bilateral"); shift ;;
+        --fb-gain) bilat_args+=("--fb-gain" "$2"); shift 2 ;;
+        --fb-port) bilat_args+=("--fb-port" "$2"); shift 2 ;;
         --dry-run) mode="dry"; shift ;;
         --scale) scale="$2"; scale_set=1; shift 2 ;;
         --hand-mass) hand_mass="$2"; shift 2 ;;
@@ -69,7 +74,7 @@ echo "$route"
 
 sdk="$HOME/g1-sdk2-cpp"
 libs="$sdk/thirdparty/lib/x86_64"
-if [[ ! -x ./g1_gravity_hold || g1_gravity_hold.cpp -nt ./g1_gravity_hold || g1_gravity_core.hpp -nt ./g1_gravity_hold || g1_auto_candidate.hpp -nt ./g1_gravity_hold || g1_spdp.hpp -nt ./g1_gravity_hold || g1_feedback_gate.hpp -nt ./g1_gravity_hold || ../g1-bimanual-lab/27_links.inc -nt ./g1_gravity_hold || ../g1-bimanual-lab/27_gravity.hpp -nt ./g1_gravity_hold ]]; then
+if [[ ! -x ./g1_gravity_hold || g1_gravity_hold.cpp -nt ./g1_gravity_hold || g1_gravity_core.hpp -nt ./g1_gravity_hold || g1_auto_candidate.hpp -nt ./g1_gravity_hold || g1_bilateral_core.hpp -nt ./g1_gravity_hold || h2_gravity.hpp -nt ./g1_gravity_hold || g1_spdp.hpp -nt ./g1_gravity_hold || g1_feedback_gate.hpp -nt ./g1_gravity_hold || ../g1-bimanual-lab/27_links.inc -nt ./g1_gravity_hold || ../g1-bimanual-lab/27_gravity.hpp -nt ./g1_gravity_hold ]]; then
     echo "正在编译本机 G1 500Hz rt/lowcmd 重力补偿控制器 g1_gravity_hold..."
     g++ -std=c++17 -O2 -Wall -Wextra -pthread g1_gravity_hold.cpp \
         -isystem "$sdk/include" -isystem "$sdk/thirdparty/include" -isystem "$sdk/thirdparty/include/ddscxx" \
@@ -93,7 +98,7 @@ if [[ "$mode" == "execute" ]]; then
     }
     trap cleanup EXIT
 
-    ./g1_gravity_hold "$iface" execute "$scale" "$hand_mass" "${test_args[@]}"
+    ./g1_gravity_hold "$iface" execute "$scale" "$hand_mass" "${test_args[@]}" "${bilat_args[@]}"
 else
-    exec ./g1_gravity_hold "$iface" dry "$scale" "$hand_mass" "${test_args[@]}"
+    exec ./g1_gravity_hold "$iface" dry "$scale" "$hand_mass" "${test_args[@]}" "${bilat_args[@]}"
 fi

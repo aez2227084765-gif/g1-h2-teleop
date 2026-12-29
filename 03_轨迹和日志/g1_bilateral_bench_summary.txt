@@ -1,0 +1,10 @@
+bench contact_wall   unilateral           | H2_wall_peak= 20.39 Nm | H2_min_hip_roll= +6.29 deg | G1_contact_vel_rms=0.1123 rad/s
+bench contact_wall   bilateral_no_pass    | H2_wall_peak=  9.57 Nm | H2_min_hip_roll= +6.29 deg | G1_contact_vel_rms=0.2985 rad/s
+bench contact_wall   bilateral_passivity  | H2_wall_peak=  9.44 Nm | H2_min_hip_roll= +6.29 deg | G1_contact_vel_rms=0.0628 rad/s
+bench hip_avoidance  unilateral           | H2_wall_peak=  0.00 Nm | H2_min_hip_roll= -7.40 deg | G1_contact_vel_rms=0.0000 rad/s
+bench hip_avoidance  bilateral_no_pass    | H2_wall_peak=  0.00 Nm | H2_min_hip_roll= -6.84 deg | G1_contact_vel_rms=0.0000 rad/s
+bench hip_avoidance  bilateral_passivity  | H2_wall_peak=  0.00 Nm | H2_min_hip_roll= -2.18 deg | G1_contact_vel_rms=0.0000 rad/s
+bench free_air_spread bilateral_passivity  | release_peak_fb=0.0000 Nm | release_drift=0.001 deg | auto_relocked=True
+bench delay60_stress delay60_no_pass      | H2_wall_peak= 72.96 Nm | H2_min_hip_roll= +6.01 deg | G1_contact_vel_rms=2.5321 rad/s
+bench delay60_stress delay60_passivity    | H2_wall_peak=  9.80 Nm | H2_min_hip_roll= +6.29 deg | G1_contact_vel_rms=0.2536 rad/s
+BILATERAL MUJOCO BENCH OK (wall peak 20.39 -> 9.44 Nm, min hip roll -7.40 -> -2.18 deg, 60ms_rms 2.5321 -> 0.2536, CSV=/home/ann/Data/H2_O6_Teleop/03_轨迹和日志/g1_bilateral_bench.csv)

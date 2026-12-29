@@ -157,6 +157,9 @@ void emit_state(int frame, int64_t t_us, double weight,
     for (int i = 0; i < 14; ++i) {
         os << ' ' << q_cmd[i];
     }
+    for (int i = 0; i < 14; ++i) {
+        os << ' ' << st.motor_state().at(kUpperJoints[i].idx).tau_est();
+    }
     os << '\n';
     std::cout << os.str() << std::flush;
 }

@@ -6,6 +6,8 @@ import math
 import os
 import select
 import signal
+import socket
+import struct
 import subprocess
 import sys
 import termios
@@ -31,7 +33,11 @@ HEADER = (
     + [f'g1_{n}_rad' for n in JOINT_NAMES]
     + [f'h2_cmd_{n}_rad' for n in JOINT_NAMES]
     + [f'h2_meas_{n}_rad' for n in JOINT_NAMES]
+    + [f'h2_tau_{n}_Nm' for n in JOINT_NAMES]
 )
+
+H2_FB_MAGIC = 0x48324731  # "H2G1" matching g1_bilateral_core.hpp
+H2_FB_STRUCT = struct.Struct('<IIIf14f14f14f')
 
 
 def clamp_h2(q):
@@ -99,14 +105,15 @@ class LatestH2:
                             self.ready = vals
                 elif s.startswith('STATE '):
                     parts = s.split()
-                    if len(parts) == 32:
+                    if len(parts) in (32, 46):
                         fr = int(parts[1])
                         t_us = int(parts[2])
                         w = float(parts[3])
                         meas = [float(x) for x in parts[4:18]]
                         cmd = [float(x) for x in parts[18:32]]
+                        tau = [float(x) for x in parts[32:46]] if len(parts) == 46 else [0.0] * 14
                         with self.lock:
-                            self.state = (fr, t_us, w, meas, cmd)
+                            self.state = (fr, t_us, w, meas, cmd, tau)
                 elif s.startswith('DONE'):
                     with self.lock:
                         self.done = s
@@ -124,10 +131,15 @@ class LatestH2:
             return self.state, self.done, self.error
 
 
-def draw_panel(mode, engaged, weight, frame, hz, g1_q, h2_cmd, h2_meas, scale, status_msg):
+def draw_panel(mode, engaged, homing, weight, frame, hz, g1_q, h2_cmd, h2_meas, scale, status_msg):
     if sys.stdout.isatty():
         sys.stdout.write('\033[H\033[J')
-    state_tag = '跟随中 (LIVE)' if engaged else '暂停保持 (CLUTCH PAUSED)'
+    if homing:
+        state_tag = '慢速回位中 (HOMING · 按空格随时暂停)'
+    elif engaged:
+        state_tag = '跟随中 (LIVE)'
+    else:
+        state_tag = '暂停保持 (CLUTCH PAUSED)'
     print(f'=== G1 双臂 -> H2 双臂实时遥操作 [{mode.upper()}] ===')
     print(f'状态: {state_tag} | frame={frame} | {hz:.1f} Hz | weight={weight:.2f} | scale={scale:.2f}')
     if status_msg:
@@ -168,6 +180,12 @@ def run_teleop(args):
 
     tty_fd = None
     orig_term = None
+    fb_sock = None
+    fb_addr = ('127.0.0.1', args.fb_port) if args.fb_port > 0 else None
+    if fb_addr is not None:
+        fb_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        fb_sock.setblocking(False)
+    fb_seq = 0
     csv_path = Path(args.out_dir) / datetime.datetime.now().strftime(f'g1_h2_teleop_{args.mode}_%Y%m%d_%H%M%S.csv')
     frames_written = 0
 
@@ -219,6 +237,10 @@ def run_teleop(args):
         h2_home = list(h2_init)
         smooth_cmd = list(h2_init)
         engaged = True
+        homing = False
+        home_start = list(h2_init)
+        home_t0 = 0.0
+        home_dur = 2.0
         status_msg = '已锚定初始位姿，现在拖动 G1 双臂即可实时带动 H2（按空格可暂停/离合重锚）'
 
         t0 = time.monotonic()
@@ -262,7 +284,11 @@ def run_teleop(args):
                         stop_flag[0] = True
                         break
                     elif k in ('SPACE', 'p'):
-                        if engaged:
+                        if homing:
+                            homing = False
+                            engaged = False
+                            status_msg = '已中止回位并原地保持（按空格重新锚定恢复跟随，或按 r 继续慢速回位）'
+                        elif engaged:
                             engaged = False
                             status_msg = '已暂停（H2 原地保持）；重新摆好 G1 后按空格无跳变续接'
                         else:
@@ -273,13 +299,25 @@ def run_teleop(args):
                             status_msg = '已重新锚定并恢复跟随（无跳变）'
                     elif k == 'r':
                         engaged = False
-                        smooth_cmd = list(h2_home)
-                        status_msg = '正在平滑回到 FixStand 初始基线（按空格重新锚定恢复跟随）'
+                        homing = True
+                        home_start = list(smooth_cmd)
+                        home_t0 = now
+                        max_delta = max(abs(h2_home[i] - home_start[i]) for i in range(14))
+                        # Cosine trajectory peak velocity is (pi/2) * delta / T <= args.home_vel (default 0.30 rad/s ≈ 17 deg/s)
+                        home_dur = max(args.home_min_sec, (0.5 * math.pi * max_delta) / max(args.home_vel, 0.05))
+                        status_msg = f'正在慢速平滑回 FixStand 初始位（预计 {home_dur:.1f}s，最大 {math.degrees(args.home_vel):.0f}°/s；按空格随时停住）'
 
                 if stop_flag[0]:
                     break
 
-                if engaged:
+                if homing:
+                    u = min(1.0, max(0.0, (now - home_t0) / max(home_dur, 1e-3)))
+                    s = 0.5 * (1.0 - math.cos(math.pi * u))  # smooth cosine S-curve (zero start/end velocity)
+                    smooth_cmd = clamp_h2([home_start[i] + s * (h2_home[i] - home_start[i]) for i in range(14)])
+                    if u >= 1.0:
+                        homing = False
+                        status_msg = '已安全回到 FixStand 初始基线（按空格重新锚定恢复跟随）'
+                elif engaged:
                     raw_target = [
                         h2_anchor[i] + args.scale * (gq[i] - g1_anchor[i])
                         for i in range(14)
@@ -297,15 +335,27 @@ def run_teleop(args):
                     break
 
                 if h_state is not None:
-                    h_fr, _t_us, w, h_meas, h_cmd_echo = h_state
+                    h_fr, _t_us, w, h_meas, h_cmd_echo, h_tau = h_state
                 else:
-                    h_fr, w, h_meas, h_cmd_echo = 0, 0.0, list(h2_init), list(smooth_cmd)
+                    h_fr, w, h_meas, h_cmd_echo, h_tau = 0, 0.0, list(h2_init), list(smooth_cmd), [0.0] * 14
+
+                if fb_sock is not None:
+                    fb_seq += 1
+                    try:
+                        pkt = H2_FB_STRUCT.pack(
+                            H2_FB_MAGIC, fb_seq, int(engaged), float(w),
+                            *h_meas, *h_cmd_echo, *h_tau
+                        )
+                        fb_sock.sendto(pkt, fb_addr)
+                    except OSError:
+                        pass
 
                 writer.writerow(
                     [frames_written, f'{elapsed:.4f}', f'{w:.4f}', int(engaged)]
                     + [f'{v:.6f}' for v in gq]
                     + [f'{v:.6f}' for v in h_cmd_echo]
                     + [f'{v:.6f}' for v in h_meas]
+                    + [f'{v:.6f}' for v in h_tau]
                 )
                 frames_written += 1
                 if frames_written % 25 == 0:
@@ -313,7 +363,7 @@ def run_teleop(args):
 
                 if (now - last_draw) >= 0.12 and not args.quiet:
                     hz = frames_written / max(elapsed, 1e-3)
-                    draw_panel(args.mode, engaged, w, frames_written, hz, gq, h_cmd_echo, h_meas, args.scale, status_msg)
+                    draw_panel(args.mode, engaged, homing, w, frames_written, hz, gq, h_cmd_echo, h_meas, args.scale, status_msg)
                     last_draw = now
 
                 next_tick += 0.02
@@ -337,6 +387,14 @@ def run_teleop(args):
     finally:
         g1_rx.stop = True
         h2_rx.stop = True
+        if fb_sock is not None:
+            try:
+                fb_seq += 1
+                zeros = [0.0] * 14
+                fb_sock.sendto(H2_FB_STRUCT.pack(H2_FB_MAGIC, fb_seq, 0, 0.0, *zeros, *zeros, *zeros), fb_addr)
+            except OSError:
+                pass
+            fb_sock.close()
         if tty_fd is not None:
             if orig_term is not None:
                 termios.tcsetattr(tty_fd, termios.TCSADRAIN, orig_term)
@@ -359,8 +417,11 @@ def main():
     ap.add_argument('--g1-iface', default='enx00e04c680568')
     ap.add_argument('--scale', type=float, default=1.0)
     ap.add_argument('--alpha', type=float, default=0.35)
+    ap.add_argument('--home-vel', type=float, default=0.25, help='按 r 回初始位时的最大峰值角速度 rad/s（默认 0.25 ≈ 14 deg/s）')
+    ap.add_argument('--home-min-sec', type=float, default=2.5, help='按 r 回初始位的最短平滑耗时 s（默认 2.5s）')
     ap.add_argument('--g1-cmd', help='自定义 G1 输入命令（离线自检用）')
     ap.add_argument('--h2-cmd', help='PC2 SSH 或本地模拟命令')
+    ap.add_argument('--fb-port', type=int, default=19850, help='向 G1 主臂发送 50 Hz 双向力反馈 UDP 端口（0 关闭，默认 19850）')
     ap.add_argument('--scripted-keys', help='自动化按键序列 ms:key,...（离线自检用）')
     ap.add_argument('--quiet', action='store_true')
     args = ap.parse_args()

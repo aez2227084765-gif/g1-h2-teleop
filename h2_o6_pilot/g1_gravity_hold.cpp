@@ -15,10 +15,14 @@
 #include <iomanip>
 #include <cstdio>
 #include <iostream>
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <netinet/in.h>
 #include <poll.h>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <sys/socket.h>
 #include <termios.h>
 #include <thread>
 #include <unistd.h>
@@ -31,6 +35,7 @@
 #include <unitree/robot/channel/channel_publisher.hpp>
 
 #include "g1_auto_candidate.hpp"
+#include "g1_bilateral_core.hpp"
 #include "g1_spdp.hpp"
 #include "g1_feedback_gate.hpp"
 
@@ -124,13 +129,14 @@ struct StartupTrace {
         unsigned char motor_modes[29], machine, pr;
         double imu_norm;
         bool left, right;
-        std::array<double, 14> q, dq, measured, ff, pd, kp;
+        std::array<double, 14> q, dq, measured, ff, pd, kp, fb_tau;
     };
     std::array<Row, 800> rows{};
     size_t count=0;
     void record(double elapsed, const LowState& state, const g1_hold::JointOut* out,
                 double w, double mass, double scale, int mode, int subs,
-                unsigned frames, unsigned writes, bool left, bool right, uint32_t crc, double max_s=8.0) {
+                unsigned frames, unsigned writes, bool left, bool right, uint32_t crc, double max_s=8.0,
+                const std::array<double, 14>* fb_tau_ptr=nullptr) {
         if (count==rows.size() || elapsed>=max_s || elapsed<count*.020) return;
         auto& r=rows[count++];
         r.cmd_crc=crc; r.tick=state.tick(); r.machine=state.mode_machine(); r.pr=state.mode_pr();
@@ -149,6 +155,7 @@ struct StartupTrace {
             auto& m=state.motor_state().at(j+15);
             r.q[j]=m.q(); r.dq[j]=m.dq(); r.measured[j]=m.tau_est(); r.kp[j]=out[j].kp; r.ff[j]=out[j].tau;
             r.pd[j]=out[j].kp*(out[j].q-m.q())-out[j].kd*m.dq();
+            r.fb_tau[j]=fb_tau_ptr?(*fb_tau_ptr)[j]:0.0;
         }
     }
     void save(bool execute, bool drag_test=false) const {
@@ -164,6 +171,7 @@ struct StartupTrace {
             for(int j=15;j<=28;++j) std::fprintf(f,",%s_%d",field,j);
         std::fprintf(f,",tick,mode_machine,mode_pr,imu_norm,cmd_crc");
         for(int j=0;j<29;++j) std::fprintf(f,",motor_mode_%d,motor_flags_%d",j,j);
+        for(int j=15;j<=28;++j) std::fprintf(f,",fb_tau_%d",j);
         for(size_t k=0;k<count;++k){
             const auto& r=rows[k];
             std::fprintf(f,"\n%.6f,%.4f,%.5f,%.2f,%.2f,%d,%d,%u,%u,%d,%d",
@@ -172,6 +180,7 @@ struct StartupTrace {
                 for(double x:*values) std::fprintf(f,",%.6f",x);
             std::fprintf(f,",%u,%d,%d,%.8f,%u",r.tick,r.machine,r.pr,r.imu_norm,r.cmd_crc);
             for(int j=0;j<29;++j) std::fprintf(f,",%d,%u",r.motor_modes[j],r.flags[j]);
+            for(double x:r.fb_tau) std::fprintf(f,",%.6f",x);
         }
         std::fputc('\n',f);
         bool failed=std::ferror(f);
@@ -202,35 +211,86 @@ int wrist_warning(const LowState& st) {
         if (!g1_hold::wrist_in_bounds(axis,st.motor_state().at(first+axis).q())) return first+axis;
     return -1;
 }
-bool preflight(const StateMonitor& mon) {
+bool preflight(const StateMonitor& mon, bool strict_wrist=true) {
     if (!mon.fresh(50ms) || mon.valid_frames<100 || !usable(mon.latest)) {
         std::cerr<<"预检未通过：状态来源、时效、IMU 或电机数据异常。"<<std::endl;
         return false;
     }
     int j=wrist_warning(mon.latest);
     if (j>=0) {
-        std::cerr<<"腕关节 "<<j<<" = "<<mon.latest.motor_state().at(j).q()*g1_hold::kRad2Deg
-                 <<"°，进入模型边界 5° 保护区或超界，禁止接管。"<<std::endl;
-        return false;
+        if (strict_wrist) {
+            std::cerr<<"腕关节 "<<j<<" = "<<mon.latest.motor_state().at(j).q()*g1_hold::kRad2Deg
+                     <<"°，进入模型边界 5° 保护区或超界，禁止接管。"<<std::endl;
+            return false;
+        }
+        std::cerr<<"提示：腕关节 "<<j<<" = "<<mon.latest.motor_state().at(j).q()*g1_hold::kRad2Deg
+                 <<"° 接近边界，将由柔顺限位缓冲回推，不中断控制。"<<std::endl;
     }
     return true;
 }
 
+struct UdpFeedbackReceiver {
+    int fd = -1;
+    bool open_port(uint16_t port) {
+        if (port == 0) return false;
+        fd = socket(AF_INET, SOCK_DGRAM, 0);
+        if (fd < 0) return false;
+        int reuse = 1;
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
+        int flags = fcntl(fd, F_GETFL, 0);
+        if (flags >= 0) fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+        sockaddr_in addr{};
+        addr.sin_family = AF_INET;
+        addr.sin_port = htons(port);
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        if (bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
+            close(fd);
+            fd = -1;
+            return false;
+        }
+        return true;
+    }
+    void drain(g1_bilat::BilateralController& ctrl, double now_s) {
+        if (fd < 0) return;
+        g1_bilat::H2FeedbackPacket pkt{};
+        for (int k = 0; k < 32; ++k) {
+            ssize_t n = recv(fd, &pkt, sizeof(pkt), 0);
+            if (n == static_cast<ssize_t>(sizeof(pkt))) {
+                ctrl.ingest(pkt, now_s);
+            } else {
+                break;
+            }
+        }
+    }
+    ~UdpFeedbackReceiver() {
+        if (fd >= 0) close(fd);
+    }
+};
+
 void draw_ui(bool is_execute, g1_hold::HoldMode mode, double grav_scale, double hand_mass,
              double breakout_scale, bool waist_locked, int mcu_subs,
+             bool bilat_on, double fb_gain, bool bilat_link, const g1_bilat::BilateralOutput& fb,
              const g1_hold::ArmChannel& left, const g1_hold::ArmChannel& right,
              const LowState& st, const g1_hold::JointOut* out14, const std::string& note) {
     if (isatty(STDOUT_FILENO)) {
         std::cout << "\033[H\033[J";
     }
-    std::cout << "=== G1 双臂重力补偿拖动 + 松手自动驻留 v3.5 (500Hz rt/lowcmd 直控) ["
+    std::cout << "=== G1 双臂重力补偿拖动 + 松手自动驻留 v3.6 (500Hz rt/lowcmd 直控 + 双向力反馈) ["
               << (is_execute ? "EXECUTE 真机直控" : "DRY-RUN 只读预览") << "] ===\n";
     std::cout << std::fixed << std::setprecision(2)
               << "模式: " << g1_hold::mode_name(mode)
               << " | 重力倍率: " << grav_scale << "x"
-              << " | 固定假手之外的附加重量: " << hand_mass << "kg"
+              << " | 附加手重: " << hand_mass << "kg"
               << " | 解锁松紧: " << breakout_scale << "x"
               << " | 腰部: " << (waist_locked ? "锁定" : "释放") << "\n";
+    std::cout << "双向力反馈(H2->G1): " << (bilat_on ? "【开启 ON】" : "关闭 OFF")
+              << " | 增益: " << fb_gain << "x"
+              << " | H2链路: " << (bilat_link ? "在线" : "等待")
+              << " | 反射峰值: " << fb.peak_abs_tau << " Nm"
+              << " | 触发:[" << (fb.limit_active ? "限位 " : "")
+              << (fb.col_active ? "髋部避碰 " : "")
+              << (fb.contact_active ? "接触/跟踪" : "")
+              << ((!fb.limit_active && !fb.col_active && !fb.contact_active) ? "无" : "") << "]\n";
     std::cout << "左臂: " << (left.latched ? "【已锁住 HOLD】" : "【悬浮拖动 DRAG】")
               << " (blend=" << left.blend << ")   ||   "
               << "右臂: " << (right.latched ? "【已锁住 HOLD】" : "【悬浮拖动 DRAG】")
@@ -246,51 +306,78 @@ void draw_ui(bool is_execute, g1_hold::HoldMode mode, double grav_scale, double 
         "肩俯仰 sh_p", "肩侧摆 sh_r", "肩偏航 sh_y", "肘关节 elbow",
         "腕滚转 wr_r", "腕俯仰 wr_p", "腕偏航 wr_y"
     };
-    std::cout << "关节           | 左角(°)  左前馈tau 左tau实测 左kp  || 右角(°)  右前馈tau 右tau实测 右kp\n";
+    std::cout << "关节           | 左角(°)  左前馈tau 左力反馈 左实测   左kp || 右角(°)  右前馈tau 右力反馈 右实测   右kp\n";
     for (int j = 0; j < 7; ++j) {
         const auto& lm = st.motor_state().at(15 + j);
         const auto& rm = st.motor_state().at(22 + j);
         std::cout << std::left << std::setw(15) << names[j] << std::right
                   << "| " << std::setw(7) << std::setprecision(1) << (lm.q() * g1_hold::kRad2Deg)
                   << "  " << std::setw(8) << std::setprecision(2) << out14[j].tau
-                  << "  " << std::setw(8) << lm.tau_est()
+                  << " " << std::setw(8) << fb.tau_fb[j]
+                  << " " << std::setw(7) << lm.tau_est()
                   << " " << std::setw(5) << std::setprecision(1) << out14[j].kp
-                  << "  || " << std::setw(7) << std::setprecision(1) << (rm.q() * g1_hold::kRad2Deg)
+                  << " || " << std::setw(7) << std::setprecision(1) << (rm.q() * g1_hold::kRad2Deg)
                   << "  " << std::setw(8) << std::setprecision(2) << out14[7 + j].tau
-                  << "  " << std::setw(8) << rm.tau_est()
+                  << " " << std::setw(8) << fb.tau_fb[7 + j]
+                  << " " << std::setw(7) << rm.tau_est()
                   << " " << std::setw(5) << std::setprecision(1) << out14[7 + j].kp << "\n";
     }
-    std::cout << "按键: [空格]=一键切换 自由悬浮拖动 <-> 死死锁住   [a]=自动拖停(默认)   [f]=纯悬浮   [l]=硬锁住\n"
-              << "调参: [+/-]=重力倍率±0.05   [m/n]=附加重量±0.1kg(默认0kg)   [[/]]=手推解锁松紧   [w]=腰锁\n"
-              << "退出: [q/Ctrl+C]=平滑回阻尼退出   [d]=立即阻尼退出\n"
+    std::cout << "按键: [空格]=悬浮<->锁死  [a]=自动拖停  [f]=纯悬浮  [l]=硬锁  [b]=开关双向力反馈  [,/.]=力反馈增益±0.1\n"
+              << "调参: [+/-]=重力倍率±0.05  [m/n]=附加手重±0.1kg  [[/]]=解锁松紧  [w]=腰锁  [q/Ctrl+C]=退出  [d]=急停阻尼\n"
               << std::flush;
 }
 
 }  // namespace
 
 int main(int argc, char** argv) try {
-    if (argc < 3 || argc > 6) {
-        std::cerr << "Usage: g1_gravity_hold <g1_iface> <dry|check|execute> [grav_scale=1.0] [hand_mass_kg=0] [--auto-test|--float-test|--drag-test]\n";
+    if (argc < 3) {
+        std::cerr << "Usage: g1_gravity_hold <g1_iface> <dry|check|execute> [grav_scale=1.0] [hand_mass_kg=0] [--auto-test|--float-test|--drag-test] [--bilateral] [--fb-gain G] [--fb-port P]\n";
         return 2;
     }
     const std::string iface = argv[1];
     const std::string mode_arg = argv[2];
-    double grav_scale = (argc >= 4) ? std::stod(argv[3]) : 1.00;
-    double hand_mass = (argc >= 5) ? std::stod(argv[4]) : g1_hold::kDefaultExtraKg;
+    double grav_scale = 1.00;
+    double hand_mass = g1_hold::kDefaultExtraKg;
+    std::string test_flag;
+    bool bilat_on = false;
+    double fb_gain = 1.00;
+    uint16_t fb_port = g1_bilat::kDefaultUdpPort;
+
+    int pos_idx = 0;
+    for (int a = 3; a < argc; ++a) {
+        const std::string tok = argv[a];
+        if (tok == "--auto-test" || tok == "--float-test" || tok == "--drag-test") {
+            if (!test_flag.empty()) return 2;
+            test_flag = tok;
+        } else if (tok == "--bilateral") {
+            bilat_on = true;
+        } else if (tok == "--fb-gain" && a + 1 < argc) {
+            fb_gain = std::stod(argv[++a]);
+        } else if (tok == "--fb-port" && a + 1 < argc) {
+            fb_port = static_cast<uint16_t>(std::stoi(argv[++a]));
+        } else if (tok.rfind("--", 0) == 0) {
+            std::cerr << "Unknown option: " << tok << "\n";
+            return 2;
+        } else {
+            if (pos_idx == 0) grav_scale = std::stod(tok);
+            else if (pos_idx == 1) hand_mass = std::stod(tok);
+            else return 2;
+            ++pos_idx;
+        }
+    }
     if (mode_arg != "dry" && mode_arg != "check" && mode_arg != "execute") {
         std::cerr << "ERROR: mode must be dry, check or execute\n";
         return 2;
     }
-    if (!(grav_scale>=0.50 && grav_scale<=1.60 && hand_mass>=0 && hand_mass<=1.80)) {
-        std::cerr<<"无效的重力倍率或附加质量。\n";
+    if (!(grav_scale>=0.50 && grav_scale<=1.60 && hand_mass>=0 && hand_mass<=1.80 && fb_gain>=0.0 && fb_gain<=2.5)) {
+        std::cerr<<"无效的重力倍率、附加质量或力反馈增益。\n";
         return 2;
     }
-    const bool timed = argc == 6;
-    const std::string test_flag = timed ? std::string(argv[5]) : "";
+    const bool timed = !test_flag.empty();
     const bool float_test = (test_flag == "--float-test");
     const bool drag_test  = (test_flag == "--drag-test");
     const bool auto_test  = (test_flag == "--auto-test");
-    if (timed && (!(float_test || drag_test || auto_test) || (!drag_test && (grav_scale != 1.0 || hand_mass != 0.0)))) return 2;
+    if (timed && (!drag_test && (grav_scale != 1.0 || hand_mass != 0.0 || bilat_on))) return 2;
     const bool is_execute = (mode_arg == "execute");
 
     std::signal(SIGINT, handle_signal);
@@ -338,7 +425,7 @@ int main(int argc, char** argv) try {
     std::cout<<"状态接收：有效帧="<<mon.valid_frames<<" CRC错误="<<mon.bad_crc
              <<" 附加质量="<<hand_mass<<" kg/侧"<<std::endl;
     if (mode_arg=="check" || is_execute) {
-        if (!preflight(mon)) std::_Exit(7);
+        if (!preflight(mon, auto_test || float_test)) std::_Exit(7);
         if (mode_arg=="check") {
             if(mode_count(mon.latest)!=29) {
                 std::cerr<<"原厂控制下反馈 mode=1 数量不足 29，取消接管"<<std::endl;
@@ -380,7 +467,7 @@ int main(int argc, char** argv) try {
     }
 
     mon.drain();
-    if (is_execute && !preflight(mon)) std::_Exit(7);
+    if (is_execute && !preflight(mon, auto_test || float_test)) std::_Exit(7);
     std::array<double, 3> waist_anchor = {
         mon.latest.motor_state().at(12).q(),
         mon.latest.motor_state().at(13).q(),
@@ -418,6 +505,12 @@ int main(int argc, char** argv) try {
     unsigned writes=0, loops=0;
     int fault=0;
     g1_hold::FeedbackGate gate;
+    g1_bilat::BilateralController bilat;
+    g1_bilat::BilateralOutput fb_out{};
+    UdpFeedbackReceiver udp_rx;
+    if (!auto_test && !float_test && fb_port > 0) {
+        udp_rx.open_port(fb_port);
+    }
 
     TermGuard term;
     LowCmd cmd{};
@@ -433,8 +526,8 @@ int main(int argc, char** argv) try {
             break;
         }
         int guard=wrist_warning(mon.latest);
-        if (guard>=0 && is_execute) {
-            std::cerr<<"腕部保护退出，关节 "<<guard<<" 角度 "
+        if (guard>=0 && is_execute && (auto_test || float_test)) {
+            std::cerr<<"限时测试腕部保护退出，关节 "<<guard<<" 角度 "
                      <<mon.latest.motor_state().at(guard).q()*g1_hold::kRad2Deg<<"°"<<std::endl;
             fault=9;
             immediate_damp=true;
@@ -522,6 +615,20 @@ int main(int argc, char** argv) try {
                 std::ostringstream os;
                 os << "锁定更紧 (阈值 " << std::fixed << std::setprecision(2) << breakout_scale << "x)";
                 note = os.str();
+            } else if (ch == 'b' || ch == 'B') {
+                bilat_on = !bilat_on;
+                note = bilat_on ? "【双向力反馈已开启 ON】拖动 G1 时可感知 H2 限位/髋部避碰/接触阻力"
+                                : "【双向力反馈已关闭 OFF】已平滑退回纯单向重力补偿";
+            } else if (ch == ',' || ch == '<') {
+                fb_gain = std::max(0.0, fb_gain - 0.10);
+                std::ostringstream os;
+                os << "双向力反馈增益 -> " << std::fixed << std::setprecision(2) << fb_gain << "x";
+                note = os.str();
+            } else if (ch == '.' || ch == '>') {
+                fb_gain = std::min(2.0, fb_gain + 0.10);
+                std::ostringstream os;
+                os << "双向力反馈增益 -> " << std::fixed << std::setprecision(2) << fb_gain << "x";
+                note = os.str();
             } else if (ch == 'w' || ch == 'W') {
                 waist_locked = !waist_locked;
                 if (waist_locked) {
@@ -604,6 +711,32 @@ int main(int argc, char** argv) try {
         step_live_arm(left_arm, ql, dql, tl, &g14[0], &out14[0]);
         step_live_arm(right_arm, qr, dqr, tr, &g14[7], &out14[7]);
 
+        // Receive 50 Hz H2 feedback over localhost UDP and superimpose passivity-damped haptic torque
+        udp_rx.drain(bilat, elapsed);
+        double dq14[14];
+        for (int j = 0; j < 7; ++j) {
+            dq14[j] = dql[j];
+            dq14[7 + j] = dqr[j];
+        }
+        fb_out = bilat.step(elapsed, kLoopDt, bilat_on && ready && master_w >= 0.99, fb_gain,
+                            dq14, left_arm.blend, right_arm.blend, true);
+        for (int j = 0; j < 14; ++j) {
+            const int ax = j % 7;
+            // Gentle soft spring cushion if G1 wrist nears its mechanical limit (instead of killing the controller!)
+            double tau_wr_soft = 0.0;
+            if (ax >= 4) {
+                constexpr double kWrLim[3] = {1.97222, 1.61443, 1.61443};
+                const double q_w = (j < 7) ? ql[ax] : qr[ax];
+                const double edge = kWrLim[ax - 4] - g1_hold::kWristMargin;
+                if (q_w > edge) tau_wr_soft = -12.0 * (q_w - edge);
+                else if (q_w < -edge) tau_wr_soft = +12.0 * (-edge - q_w);
+                tau_wr_soft = std::clamp(tau_wr_soft, -1.8, 1.8);
+            }
+            out14[j].tau = std::clamp(out14[j].tau + fb_out.tau_fb[j] + tau_wr_soft,
+                                      -g1_hold::kMaxTauNm[ax], g1_hold::kMaxTauNm[ax]);
+            out14[j].kd += fb_out.kd_extra[j];
+        }
+
         if (timed && !drag_test) {
             bool abort = hold_mode != g1_hold::HoldMode::FLOAT && (!left_arm.latched || !right_arm.latched);
             const double max_delta = float_test ? 2 * g1_hold::kDeg2Rad : .087;
@@ -662,13 +795,13 @@ int main(int argc, char** argv) try {
 
         trace.record(std::chrono::duration<double>(tick-started).count(),mon.latest,out14,
                      master_w,hand_mass,grav_scale,static_cast<int>(hold_mode),mcu_subs,
-                     mon.valid_frames,writes,left_arm.latched,right_arm.latched,is_execute?cmd.crc():0,trace_max_s);
+                     mon.valid_frames,writes,left_arm.latched,right_arm.latched,is_execute?cmd.crc():0,trace_max_s,&fb_out.tau_fb);
         if ((Clock::now() - last_ui) >= 120ms) {
             if (is_execute && pub_wr) {
                 mcu_subs = dds_get_matched_subscriptions(pub_wr, nullptr, 0);
             }
             draw_ui(is_execute, hold_mode, grav_scale, hand_mass, breakout_scale, waist_locked,
-                    mcu_subs, left_arm, right_arm, mon.latest, out14, note);
+                    mcu_subs, bilat_on, fb_gain, bilat.link_ok, fb_out, left_arm, right_arm, mon.latest, out14, note);
             const double elapsed=std::chrono::duration<double>(Clock::now()-started).count();
             std::cout<<"启动后 "<<std::setprecision(2)<<elapsed<<"s  渐入 "<<master_w*100
                      <<"%  mode=1 "<<responding<<"/29  本机写入 "<<writes<<" 帧  状态帧 "<<mon.valid_frames
@@ -689,7 +822,7 @@ int main(int argc, char** argv) try {
             auto tick = Clock::now();
             mon.drain();
             if (!mon.fresh(50ms) || !usable(mon.latest) || mode_count(mon.latest)!=29) {fault=8;break;}
-            if (wrist_warning(mon.latest)>=0) {immediate_damp=true;fault=9;}
+            if ((auto_test || float_test) && wrist_warning(mon.latest)>=0) {immediate_damp=true;fault=9;}
             const double w = immediate_damp ? 0.0 : start_w * (1.0 - static_cast<double>(s) / fade_steps);
             const auto& imu_q = mon.latest.imu_state().quaternion();
             shadow::Pose pose17{};
